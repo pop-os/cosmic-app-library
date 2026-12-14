@@ -1883,26 +1883,6 @@ impl cosmic::Application for CosmicAppLibrary {
                     Key::Named(Named::Tab) if modifiers.control() && modifiers.shift() => {
                         Some(Message::PreviousGroup)
                     }
-                    Key::Named(Named::ArrowUp)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::PrevRow)
-                    }
-                    Key::Named(Named::ArrowDown)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::NextRow)
-                    }
-                    Key::Named(Named::ArrowLeft)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::KeyboardNav(keyboard_nav::Action::FocusPrevious))
-                    }
-                    Key::Named(Named::ArrowRight)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::KeyboardNav(keyboard_nav::Action::FocusNext))
-                    }
                     _ => None,
                 },
                 cosmic::iced::Event::Window(WindowEvent::Opened { position: _, size }) => {
