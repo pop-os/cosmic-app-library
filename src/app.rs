@@ -1926,7 +1926,7 @@ impl cosmic::Application for CosmicAppLibrary {
             gpus
         });
 
-        core.set_keyboard_nav(false);
+        core.set_keyboard_nav(true);
         core.set_app_type(cosmic::core::AppType::System);
 
         let helper = AppLibraryConfig::helper();
