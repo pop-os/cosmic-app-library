@@ -27,7 +27,11 @@ use cosmic::{
     cosmic_config::{Config, CosmicConfigEntry},
     cosmic_theme::Spacing,
     dbus_activation,
-    desktop::{DesktopEntryData, IconSourceExt, fde::PathSource, gpu, load_desktop_file},
+    desktop::{
+        DesktopEntryData, IconSourceExt,
+        fde::{self, PathSource},
+        gpu, load_desktop_file,
+    },
     iced::{
         self, Alignment, Color, Length, Limits, Size, Subscription,
         event::{listen_with, wayland::OverlapNotifyEvent},
@@ -244,6 +248,7 @@ struct CosmicAppLibrary {
     search_value: String,
     entry_path_input: Vec<Arc<DesktopEntryData>>,
     all_entries: Vec<Arc<DesktopEntryData>>,
+    store: Option<Arc<DesktopEntryData>>,
     menu: Option<usize>,
     helper: Option<Config>,
     config: AppLibraryConfig,
@@ -282,6 +287,7 @@ impl Default for CosmicAppLibrary {
             search_value: Default::default(),
             entry_path_input: Default::default(),
             all_entries: Default::default(),
+            store: Default::default(),
             menu: Default::default(),
             helper: Default::default(),
             config: Default::default(),
@@ -494,6 +500,7 @@ enum Message {
         action: Option<String>,
         token: Option<String>,
         gpu_override: Option<gpu::Preference>,
+        uri: Option<String>,
     },
     SelectGroup(Option<usize>),
     NextGroup,
@@ -533,6 +540,7 @@ enum Message {
 enum MenuAction {
     Remove,
     DesktopAction(String),
+    ShowInStore,
 }
 
 pub fn menu_button<'a, Message: Clone + 'a>(
@@ -569,6 +577,17 @@ impl CosmicAppLibrary {
         .map(Arc::new)
         .collect();
         self.all_entries.sort_by(|a, b| a.name.cmp(&b.name));
+
+        self.store = self
+            .all_entries
+            .iter()
+            .find(|entry| {
+                entry
+                    .mime_types
+                    .iter()
+                    .any(|mime| mime.essence_str() == "x-scheme-handler/appstream")
+            })
+            .cloned();
 
         self.entry_path_input =
             self.config
@@ -680,6 +699,7 @@ impl CosmicAppLibrary {
                     action: None,
                     token,
                     gpu_override,
+                    uri: None,
                 })
             })
         } else {
@@ -901,6 +921,7 @@ impl cosmic::Application for CosmicAppLibrary {
                 action,
                 token,
                 gpu_override,
+                uri,
             } => {
                 let Some(conn) = SHARED_ZBUS_SESSION.get().unwrap() else {
                     return self.update(Message::Hide);
@@ -923,7 +944,7 @@ impl cosmic::Application for CosmicAppLibrary {
                             gpus.as_deref().unwrap_or_default(),
                             gpu_override,
                             env_vars,
-                            &[] as &[String],
+                            uri.as_slice(),
                         )
                         .await
                     {
@@ -1183,8 +1204,35 @@ impl cosmic::Application for CosmicAppLibrary {
                                     action: Some(name.clone()),
                                     token,
                                     gpu_override: None,
+                                    uri: None,
                                 })
                             });
+                        }
+                        MenuAction::ShowInStore => {
+                            if let Some(store) = self.store.clone() {
+                                let id = info
+                                    .path
+                                    .clone()
+                                    .and_then(|path| {
+                                        fde::DesktopEntry::from_path::<&str>(path, None).ok()
+                                    })
+                                    .and_then(|entry| entry.flatpak().map(str::to_owned))
+                                    .unwrap_or_else(|| info.id.clone());
+                                let uri = format!("appstream:{id}");
+                                return request_token(
+                                    Some(String::from(<Self as cosmic::Application>::APP_ID)),
+                                    Some(SurfaceId::RESERVED),
+                                )
+                                .map(move |token| {
+                                    cosmic::Action::App(Message::ActivationToken {
+                                        entry: Arc::clone(&store),
+                                        action: None,
+                                        token,
+                                        gpu_override: None,
+                                        uri: Some(uri.clone()),
+                                    })
+                                });
+                            }
                         }
                     }
                 }
@@ -1421,7 +1469,7 @@ impl cosmic::Application for CosmicAppLibrary {
                 );
             }
 
-            if !menu.desktop_actions.is_empty() {
+            if !menu.desktop_actions.is_empty() || self.store.is_some() {
                 list_column.push(divider::horizontal::light().into());
                 for action in menu.desktop_actions.iter() {
                     list_column.push(
@@ -1429,6 +1477,13 @@ impl cosmic::Application for CosmicAppLibrary {
                             .on_press(Message::SelectAction(MenuAction::DesktopAction(
                                 action.name.clone(),
                             )))
+                            .into(),
+                    );
+                }
+                if self.store.is_some() {
+                    list_column.push(
+                        menu_button(text::body(fl!("show-in-store")))
+                            .on_press(Message::SelectAction(MenuAction::ShowInStore))
                             .into(),
                     );
                 }
