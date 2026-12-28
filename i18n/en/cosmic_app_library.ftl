@@ -18,6 +18,7 @@ pin-to-app-tray = Pin to App Tray
 run = Run
 run-on = Run on { $gpu }
 run-on-default = (Default)
+show-in-store = Show in Store
 remove = Move to library home
 create-new = Create new folder
 add-group = Add group
