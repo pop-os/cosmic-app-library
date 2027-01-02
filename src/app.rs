@@ -485,6 +485,8 @@ enum Message {
     KeyboardNav(keyboard_nav::Action),
     PrevRow,
     NextRow,
+    Left,
+    Right,
     Layer(LayerEvent, SurfaceId),
     Hide,
     ActivateApp(usize, Option<gpu::Preference>),
@@ -743,100 +745,28 @@ impl cosmic::Application for CosmicAppLibrary {
                 }
             }
             Message::KeyboardNav(message) => match message {
-                keyboard_nav::Action::FocusNext => {
-                    return iced::Task::batch(vec![
-                        iced::widget::operation::focus_next()
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(id))),
-                        iced_runtime::task::widget(find_focused())
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
-                    ]);
-                }
-                keyboard_nav::Action::FocusPrevious => {
-                    return iced::Task::batch(vec![
-                        iced::widget::operation::focus_previous()
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(id))),
-                        iced_runtime::task::widget(find_focused())
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
-                    ]);
-                }
                 keyboard_nav::Action::Escape => return self.on_escape(),
                 keyboard_nav::Action::Search => return self.on_search(),
-
-                keyboard_nav::Action::Fullscreen => {}
+                _ => {}
             },
 
             Message::PrevRow => {
-                let mut i = self
-                    .focused_id
-                    .as_ref()
-                    .and_then(|focused| self.entry_ids.iter().position(|i| i == focused))
-                    .unwrap_or(self.entry_ids.len().saturating_add(6));
-                if i == 0 {
-                    self.focused_id = None;
-
-                    return iced::Task::batch(vec![
-                        iced::widget::operation::focus_previous()
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(id))),
-                        iced_runtime::task::widget(find_focused())
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
-                    ]);
-                }
-                i = i.saturating_sub(7);
-                let y =
-                    ((i / 7) as f32 / ((self.entry_path_input.len() / 7) as f32).max(1.)).max(0.0);
-
-                let Some(focused) = self.entry_ids.get(i).cloned() else {
-                    return Task::none();
-                };
-                self.focused_id = Some(focused.clone());
-                return Task::batch(vec![
-                    iced_runtime::task::widget(focus(focused))
-                        .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
-                    iced_runtime::task::widget(operation::scrollable::snap_to(
-                        self.scrollable_id.clone(),
-                        RelativeOffset {
-                            x: None,
-                            y: Some(y),
-                        },
-                    )),
-                ]);
+                return self.core.navigate_focused(cosmic::direction::Direction::Up);
             }
             Message::NextRow => {
-                let mut i: i32 = self
-                    .focused_id
-                    .as_ref()
-                    .and_then(|focused| self.entry_ids.iter().position(|i| i == focused))
-                    .map(|i| i as i32)
-                    .unwrap_or(-7);
-                if i == self.entry_ids.len() as i32 - 1 {
-                    self.focused_id = None;
-                    return iced::Task::batch(vec![
-                        iced::widget::operation::focus_next()
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(id))),
-                        iced_runtime::task::widget(find_focused())
-                            .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
-                    ]);
-                }
-                i += 7;
-                i = i.min(self.entry_ids.len() as i32 - 1);
-                let Some(focused) = self.entry_ids.get(i as usize).cloned() else {
-                    return Task::none();
-                };
-                self.focused_id = Some(focused.clone());
-                let y =
-                    ((i / 7) as f32 / ((self.entry_path_input.len() / 7) as f32).max(1.)).max(0.0);
-
-                return Task::batch(vec![
-                    iced_runtime::task::widget(operation::scrollable::snap_to(
-                        self.scrollable_id.clone(),
-                        RelativeOffset {
-                            x: None,
-                            y: Some(y),
-                        },
-                    )),
-                    iced_runtime::task::widget(focus(focused))
-                        .map(|id| cosmic::Action::App(Message::UpdateFocused(Some(id)))),
-                ]);
+                return self
+                    .core
+                    .navigate_focused(cosmic::direction::Direction::Down);
+            }
+            Message::Left => {
+                return self
+                    .core
+                    .navigate_focused(cosmic::direction::Direction::Left);
+            }
+            Message::Right => {
+                return self
+                    .core
+                    .navigate_focused(cosmic::direction::Direction::Right);
             }
             Message::InputChanged(value) => {
                 self.search_value = value;
@@ -1872,36 +1802,16 @@ impl cosmic::Application for CosmicAppLibrary {
                         Some(Message::NextRow)
                     }
                     Key::Character(c) if modifiers.control() && (c == "f" || c == "l") => {
-                        Some(Message::KeyboardNav(keyboard_nav::Action::FocusNext))
+                        Some(Message::Right)
                     }
                     Key::Character(c) if modifiers.control() && (c == "b" || c == "h") => {
-                        Some(Message::KeyboardNav(keyboard_nav::Action::FocusPrevious))
+                        Some(Message::Left)
                     }
                     Key::Named(Named::Tab) if modifiers.control() && !modifiers.shift() => {
                         Some(Message::NextGroup)
                     }
                     Key::Named(Named::Tab) if modifiers.control() && modifiers.shift() => {
                         Some(Message::PreviousGroup)
-                    }
-                    Key::Named(Named::ArrowUp)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::PrevRow)
-                    }
-                    Key::Named(Named::ArrowDown)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::NextRow)
-                    }
-                    Key::Named(Named::ArrowLeft)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::KeyboardNav(keyboard_nav::Action::FocusPrevious))
-                    }
-                    Key::Named(Named::ArrowRight)
-                        if matches!(status, iced::event::Status::Ignored) =>
-                    {
-                        Some(Message::KeyboardNav(keyboard_nav::Action::FocusNext))
                     }
                     _ => None,
                 },
@@ -1946,7 +1856,7 @@ impl cosmic::Application for CosmicAppLibrary {
             gpus
         });
 
-        core.set_keyboard_nav(false);
+        core.set_keyboard_nav(true);
         core.set_app_type(cosmic::core::AppType::System);
 
         let helper = AppLibraryConfig::helper();
